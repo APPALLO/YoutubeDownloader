@@ -163,7 +163,9 @@ namespace YoutubeDownloader
                     await Parallel.ForEachAsync(videos, options, async (video, ct) =>
                     {
                         // UI thread'ini log ile boğmamak için sadece önemli durumlarda logla
-                        await ProcessVideoAsync(video.Id, video.Title, isAudioOnly, isBatch: true, selectedPath, ct);
+                        // Playlist'ten gelen video nesnesinde Author bilgisi vardır
+                        string author = video.Author.ChannelTitle;
+                        await ProcessVideoAsync(video.Id, video.Title, author, isAudioOnly, isBatch: true, selectedPath, ct);
                         
                         // İlerleme çubuğunu güncelle (Thread-safe)
                         int current = System.Threading.Interlocked.Increment(ref completedCount);
@@ -184,7 +186,8 @@ namespace YoutubeDownloader
                         var video = await _youtube.Videos.GetAsync(videoId.Value, token);
                         
                         // Tekil modda isBatch: false gönderiyoruz ki progress bar dosya yüzdesini göstersin
-                        await ProcessVideoAsync(video.Id, video.Title, isAudioOnly, isBatch: false, selectedPath, token);
+                        string author = video.Author.ChannelTitle;
+                        await ProcessVideoAsync(video.Id, video.Title, author, isAudioOnly, isBatch: false, selectedPath, token);
                         
                         Log("İndirme tamamlandı.");
                         MessageBox.Show("Video indirildi.", "Sonuç", MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -224,14 +227,21 @@ namespace YoutubeDownloader
             }
         }
 
-        private async Task ProcessVideoAsync(VideoId videoId, string title, bool isAudioOnly, bool isBatch, string basePath, CancellationToken cancellationToken)
+        private async Task ProcessVideoAsync(VideoId videoId, string title, string author, bool isAudioOnly, bool isBatch, string basePath, CancellationToken cancellationToken)
         {
             try
             {
                 // Batch modunda her video için "Analiz ediliyor" logu atmayalım, çok kirlilik olur.
                 // Sadece başlarken ve biterken.
                 
-                    string safeTitle = SanitizeFileName(title);
+                // Dosya ismi temizleme: [Kanal Adı] - Video Başlığı
+                string safeTitle = SanitizeFileName(title);
+                string safeAuthor = SanitizeFileName(author);
+                
+                // Dosya adı formatı: [Kanal] - Başlık
+                // Örnek: [Netd Müzik] - Şarkı Adı.mp3
+                string fileNameBase = $"[{safeAuthor}] - {safeTitle}";
+
                 string folderName = isAudioOnly ? "Youtube_MP3s_Real" : "Youtube_Videos";
                 string outputDir = Path.Combine(basePath, folderName);
                 
@@ -242,11 +252,11 @@ namespace YoutubeDownloader
 
                 if (isAudioOnly)
                 {
-                    string filePath = Path.Combine(outputDir, $"{safeTitle}.mp3");
+                    string filePath = Path.Combine(outputDir, $"{fileNameBase}.mp3");
 
                     if (File.Exists(filePath)) 
                     {
-                        Log($"BİLGİ: {title} zaten var, atlanıyor.");
+                        Log($"BİLGİ: {fileNameBase} zaten var, atlanıyor.");
                         return;
                     }
 
@@ -291,11 +301,11 @@ namespace YoutubeDownloader
                     // GÜNCELLEME: Artık Muxed (720p limitli) akış yerine Converter kullanıyoruz.
                     // Bu sayede 1080p, 2K, 4K videoları sesle birleştirip indirebiliriz.
                     
-                    string filePath = Path.Combine(outputDir, $"{safeTitle}.mp4"); // MP4 standart yapalım
+                    string filePath = Path.Combine(outputDir, $"{fileNameBase}.mp4"); // MP4 standart yapalım
                     
                     if (File.Exists(filePath)) 
                     {
-                        Log($"BİLGİ: {title} zaten var, atlanıyor.");
+                        Log($"BİLGİ: {fileNameBase} zaten var, atlanıyor.");
                         return;
                     }
 
